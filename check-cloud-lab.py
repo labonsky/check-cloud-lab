@@ -77,7 +77,7 @@ def packages():
             installed[fields[0]] = fields[2]
     groups = {
         "CLI": """ca-certificates curl git python3 tar gzip xz-utils unzip gpg micro bat eza
-                  iproute2 fastfetch btop fzf tealdeer hwinfo wget bsdextrautils man-db
+                  iproute2 fastfetch fzf tealdeer hwinfo wget bsdextrautils man-db
                   procps ncurses-term passwd fish""",
         "Virtualization": """qemu-system-x86 qemu-utils ovmf libvirt-daemon-system
                              libvirt-daemon-driver-qemu libvirt-daemon-driver-network
@@ -178,6 +178,22 @@ def shell():
                   "check the layout or run bootstrap.sh --fastfetch-only", warn=True)
     except (ValueError, KeyError, TypeError):
         report("WARN", "Fastfetch layout missing or custom JSONC")
+
+
+def btop():
+    binary = "/usr/local/bin/btop"
+    check("Local btop selected", shutil.which("btop") == binary)
+    build = re.sub(r"\x1b\[[0-9;]*m", "", run(binary, "--version"))
+    check("btop 1.4.8 with GPU support", re.search(r"btop version: 1\.4\.8(?:\+|\s|$)", build)
+          and "GPU_SUPPORT=true" in build.split())
+    expected = {"cpu_sensor": '"k10temp/Tctl"', "check_temp": "True", "show_coretemp": "False",
+                "show_gpu_info": '"On"', "cpu_graph_lower": '"Auto"', "shown_boxes": '"cpu mem net proc"'}
+    settings = {}
+    for line in read(config / "btop/btop.conf").splitlines():
+        key, _, value = line.partition("=")
+        settings[key.strip()] = value.strip()
+    wrong = [key for key, value in expected.items() if settings.get(key) != value]
+    check("btop Tctl and embedded GPU layout", not wrong, "check " + ", ".join(wrong))
 
 
 def network():
@@ -385,8 +401,8 @@ def cooling():
 def main():
     if os.getuid() == 0:
         sys.exit("Run from your normal Fish login with sudo -v first.")
-    print("Cloud lab | bootstrap e5ad9715 | post-reboot checks")
-    sections = [packages, boot, shell, network, remote, virtualization, gpu, fans]
+    print("Cloud lab | bootstrap b31fdc5f | post-reboot checks")
+    sections = [packages, boot, shell, btop, network, remote, virtualization, gpu, fans]
     if success("sudo", "-n", "true"):
         sections.extend([restore, cooling])
     else:
