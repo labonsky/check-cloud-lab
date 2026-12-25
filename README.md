@@ -1,6 +1,6 @@
 # check-cloud-lab
 
-Read-only checks for [bootstrap-cloud-lab](https://github.com/labonsky/bootstrap-cloud-lab/blob/11a5b89efb697216539715509833316c5ccb63f3597f65684075f1a6ee08172c/bootstrap.sh) and its pinned installers.
+Read-only checks for [bootstrap-cloud-lab](https://github.com/labonsky/bootstrap-cloud-lab/blob/e5ad97152be822d022ba69a6b369c49fdd0dbd7e179f8b88500940b1ee108361/bootstrap.sh) and its pinned installers.
 
 - After reboot, open a fresh Fish login on `labonsky-lab` and run from this checkout.
 - Keep the script under your regular account so it checks your own shell, PATH and configuration.
@@ -13,6 +13,8 @@ and ./check-cloud-lab.py
 
 - **0** — all checks passed. **1** — at least one failure. **2** — warnings or skipped checks only.
 - Checks Debian packages, APT sources, Fish, CLI tools, Fastfetch, USB boot flags, kernel, DKMS, both NICs, bonding, routing and Tailscale.
+- Checks virtualization packages and tools, nested AMD KVM, active `libvirt` membership, system libvirt access and guest SSH key files. Use a fresh Zellij session after group changes.
+- Leave free RAM and subnet checks to `bash host/lab.sh check` in [cloud-lab](https://github.com/labonsky/cloud-lab) before VM creation.
 - Checks GPU services, persistence, both live power limits, CUDA, clock requests, fan RPM, PWM, profile mappings, curves, calibrations and first-boot recovery.
 - Clock checks verify the loaded service commands. The checker does not measure under load, trigger failover, change settings or restart services.
 - Existing installations can skip first-boot cooling restore. A missing staging directory is normal in that case.

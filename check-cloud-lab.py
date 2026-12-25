@@ -79,6 +79,9 @@ def packages():
         "CLI": """ca-certificates curl git python3 tar gzip xz-utils unzip gpg micro bat eza
                   iproute2 fastfetch btop fzf tealdeer hwinfo wget bsdextrautils man-db
                   procps ncurses-term passwd fish""",
+        "Virtualization": """qemu-system-x86 qemu-utils ovmf libvirt-daemon-system
+                             libvirt-daemon-driver-qemu libvirt-daemon-driver-network
+                             libvirt-clients dnsmasq-base virtinst cloud-image-utils openssh-client python3-venv""",
         "Cooling": "lm-sensors dkms build-essential it87-dkms coolercontrold",
         "GPU": "cuda-keyring nvidia-driver-cuda nvidia-kernel-open-dkms cuda-toolkit-13-5",
         "Network and kernel": f"ifenslave firmware-realtek linux-image-amd64 linux-headers-amd64 linux-headers-{kernel}",
@@ -228,6 +231,20 @@ def remote():
     check("CoolerControl listening on IPv4 loopback", "127.0.0.1:11987" in run("ss", "-H", "-lnt"))
 
 
+def virtualization():
+    check("KVM device", Path("/dev/kvm").is_char_device())
+    check("Nested AMD KVM", read("/sys/module/kvm_amd/parameters/nested") in {"1", "Y"})
+    tools = ("virsh", "virt-install", "qemu-img", "cloud-localds")
+    missing = [tool for tool in tools if not shutil.which(tool, path=system_env["PATH"])]
+    check("Virtualization tools", not missing, "missing " + ", ".join(missing))
+    check("Active libvirt group", "libvirt" in run("id", "-nG").split(),
+          "use a fresh login and a new Zellij session")
+    check("System libvirt access", success("virsh", "-c", "qemu:///system", "list", "--all"))
+    key = home / ".ssh/id_ed25519"
+    check("Guest SSH key files", key.is_file() and key.stat().st_size > 0
+          and success("ssh-keygen", "-lf", str(key) + ".pub"))
+
+
 def gpu():
     nvcc = Path("/usr/local/cuda-13.5/bin/nvcc")
     check("CUDA Toolkit 13.5", "release 13.5," in run(str(nvcc), "--version"))
@@ -368,8 +385,8 @@ def cooling():
 def main():
     if os.getuid() == 0:
         sys.exit("Run from your normal Fish login with sudo -v first.")
-    print("Cloud lab | bootstrap 11a5b89e | post-reboot checks")
-    sections = [packages, boot, shell, network, remote, gpu, fans]
+    print("Cloud lab | bootstrap e5ad9715 | post-reboot checks")
+    sections = [packages, boot, shell, network, remote, virtualization, gpu, fans]
     if success("sudo", "-n", "true"):
         sections.extend([restore, cooling])
     else:
