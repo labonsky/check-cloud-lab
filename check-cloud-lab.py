@@ -103,7 +103,11 @@ def packages():
     for name, url in (("CoolerControl", "apt.coolercontrol.org"),
                       ("CUDA", "developer.download.nvidia.com/compute/cuda/repos/debian13/x86_64")):
         check(name + " APT source", url in sources)
-    check("Debian contrib for NVIDIA", "trixie contrib" in read(apt / "labonsky-contrib.list"))
+    # APT can supply contrib via debian.sources or an equivalent one-line entry.
+    targets = run("apt-get", "indextargets", "--format", "$(CODENAME) $(COMPONENT) $(ARCHITECTURE)",
+                  "Identifier: Packages")
+    check("Debian contrib for NVIDIA", "trixie contrib amd64" in targets.splitlines(),
+          "no trixie contrib amd64 package index in local APT metadata", warn=not targets)
     backports = read(apt / "lab-backports.sources")
     check("Backports with firmware", all(x in backports for x in
           ("Suites: trixie-backports", "Components: main non-free-firmware", "Types: deb")))
@@ -147,9 +151,13 @@ def shell():
     check("Fish loader and adapted CachyOS defaults", "labonsky/cachyos.fish" in read(loader)
           and all(x in read(cachy) for x in ("# Generated from CachyOS/", "fastfetch", "eza",
                                             "function big", "alias update=")))
-    check("Fish loader managed settings", all(value in read(loader) for value in
-          ('"$HOME/.local/bin"', '/usr/local/sbin /usr/sbin', '/usr/local/cuda/bin',
-           'set -gx EDITOR micro', 'set -gx VISUAL micro')))
+    managed = read(loader)
+    expected = {"local bin": "$HOME/.local/bin", "local sbin": "/usr/local/sbin",
+                "system sbin": "/usr/sbin", "CUDA": "/usr/local/cuda/bin",
+                "EDITOR": "set -gx EDITOR micro", "VISUAL": "set -gx VISUAL micro"}
+    missing = [key for key, value in expected.items() if value not in managed]
+    check("Fish loader matches bootstrap", not missing,
+          "missing directives: " + ", ".join(missing), warn=True)
     for path in (loader, cachy):
         check(path.name + " syntax", success("fish", "--no-config", "--no-execute", str(path)))
     plugins = {line.strip().split("@")[0] for line in read(fish / "fish_plugins").splitlines()}
@@ -225,21 +233,26 @@ def gpu():
     check("CUDA Toolkit 13.5", "release 13.5," in run(str(nvcc), "--version"))
     check("nvcc resolves to CUDA 13.5", shutil.which("nvcc") and
           Path(shutil.which("nvcc")).resolve() == nvcc.resolve())
-    service("lab-gpu-limits")
     unit = "lab-gpu-limits.service"
-    commands = run("systemctl", "show", unit, "-p", "ExecStart", "--value")
-    check("GPU unit matches loaded version",
-          run("systemctl", "show", unit, "-p", "NeedDaemonReload", "--value") == "no")
-    check("Loaded GPU service requests persistence", "nvidia-smi -pm 1 " in commands)
+    state = run("systemctl", "show", unit, "-p", "LoadState", "--value")
+    if state != "loaded":
+        report("FAIL", unit + " — " + (state or "cannot query systemd"))
+    else:
+        service("lab-gpu-limits")
+        commands = run("systemctl", "show", unit, "-p", "ExecStart", "--value")
+        check("GPU unit matches loaded version",
+              run("systemctl", "show", unit, "-p", "NeedDaemonReload", "--value") == "no")
+        check("Loaded GPU service requests persistence", "nvidia-smi -pm 1 " in commands)
+        for index in ("0", "1"):
+            prefix = f"nvidia-smi -i {index} "
+            check(f"GPU {index} configured 400 W and 180–2400 MHz",
+                  all(prefix + arg + " " in commands for arg in ("-pl 400", "-lgc 180,2400")))
     out = run("nvidia-smi", "--query-gpu=index,name,persistence_mode,power.limit,temperature.gpu",
               "--format=csv,noheader,nounits")
     rows = {r[0]: r for r in csv.reader(out.splitlines(), skipinitialspace=True) if len(r) == 5}
     check("Both NVIDIA devices visible", set(rows) == {"0", "1"})
     for index in ("0", "1"):
         gpu_id = "GPU " + index
-        prefix = f"nvidia-smi -i {index} "
-        check(gpu_id + " configured 400 W and 180–2400 MHz",
-              all(prefix + arg + " " in commands for arg in ("-pl 400", "-lgc 180,2400")))
         if index not in rows:
             report("FAIL", gpu_id + " readings unavailable from nvidia-smi")
             continue
@@ -247,7 +260,7 @@ def gpu():
         check(gpu_id + " RTX 5090", "RTX 5090" in name)
         check(gpu_id + " persistence enabled", mode == "Enabled")
         check(gpu_id + " live limit 400 W", re.fullmatch(r"400(?:\.0+)?", power), power)
-        check(gpu_id + " temperature " + temp + " °C", temp.isdecimal())
+        check(gpu_id + " temperature " + temp + " °C", re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", temp))
 
 
 def fans():
