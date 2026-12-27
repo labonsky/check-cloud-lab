@@ -1,6 +1,6 @@
 # check-cloud-lab
 
-Read-only checks for [bootstrap-cloud-lab](https://github.com/labonsky/bootstrap-cloud-lab/blob/3bdc76370c97c2e9b85331423e5b4ae79cdfe4874cd71b06ee8b16cb9a339c0f/bootstrap.sh) and its pinned installers.
+Read-only checks for [bootstrap-cloud-lab](https://github.com/labonsky/bootstrap-cloud-lab/blob/f74c3c0c7c00b248de65a97f48a8ef1ee9678a944326f239f8b13368b6e767b4/bootstrap.sh) and its pinned installers.
 
 - After reboot, open a fresh Fish login on `labonsky-lab` and run from this checkout.
 - Keep the script under your regular account so it checks your own shell, PATH and configuration.
@@ -13,7 +13,7 @@ and ./check-cloud-lab.py
 
 - **0** — all checks passed. **1** — at least one failure. **2** — warnings or skipped checks only.
 - Checks Debian packages, APT sources, Fish, CLI tools, Fastfetch, USB boot flags, kernel, DKMS, both NICs, bonding, routing and Tailscale.
-- Checks virtualization packages and tools, nested AMD KVM, active `libvirt` membership, system libvirt access and guest SSH key files. Use a fresh Zellij session after group changes.
+- Checks virtualization packages and tools, nested AMD KVM, active `libvirt` membership, system libvirt access and matching guest SSH key fingerprints. Use a fresh Zellij session after group changes.
 - Leave free RAM and subnet checks to `bash host/lab.sh check` in [cloud-lab](https://github.com/labonsky/cloud-lab) before VM creation.
 - Checks that `btop` resolves to `/usr/local/bin/btop`, reports 1.4.8 with GPU support and uses the lab’s Tctl and embedded GPU settings. Open btop to verify both GPU rows visually.
 - Checks GPU services, persistence, both live power limits, CUDA, clock requests, fan RPM, PWM, profile mappings, curves, calibrations and first-boot recovery.

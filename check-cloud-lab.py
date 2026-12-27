@@ -32,9 +32,9 @@ def check(label, ok, detail="", *, warn=False):
     report("PASS" if ok else ("WARN" if warn else "FAIL"), label)
 
 
-def query(*args):
+def query(*args, stdin=subprocess.DEVNULL):
     try:
-        p = subprocess.run(args, env=system_env, stdin=subprocess.DEVNULL,
+        p = subprocess.run(args, env=system_env, stdin=stdin,
                            capture_output=True, text=True, timeout=15)
         if p.returncode == 0:
             return p.stdout.strip()
@@ -81,7 +81,7 @@ def packages():
                   procps ncurses-term passwd fish""",
         "Virtualization": """qemu-system-x86 qemu-utils ovmf libvirt-daemon-system
                              libvirt-daemon-driver-qemu libvirt-daemon-driver-network
-                             libvirt-clients dnsmasq-base virtinst cloud-image-utils openssh-client python3-venv""",
+                             libvirt-clients dnsmasq-base virt-install cloud-image-utils openssh-client python3-venv""",
         "Cooling": "lm-sensors dkms build-essential it87-dkms coolercontrold",
         "GPU": "cuda-keyring nvidia-driver-cuda nvidia-kernel-open-dkms cuda-toolkit-13-5",
         "Network and kernel": f"ifenslave firmware-realtek linux-image-amd64 linux-headers-amd64 linux-headers-{kernel}",
@@ -202,9 +202,15 @@ def network():
     lines = [" ".join(s.split()) for s in cfg.splitlines() if s.strip() and not s.lstrip().startswith("#")]
     expected = ["auto bond0", "iface bond0 inet dhcp", "bond-mode active-backup",
                 "bond-miimon 100", "bond-updelay 200", "bond-slaves lan10g lan5g", "bond-primary lan10g"]
+    start = lines.index("auto bond0") if "auto bond0" in lines else len(lines)
+    end = start + len(expected)
+    extra = lines[:start] + lines[end:]
+    for path in Path("/etc/network/interfaces.d").glob("*"):
+        if path.is_file():
+            extra.extend(read(path).splitlines())
+    conflict = re.compile(r"^\s*(?:bond-|(?:iface|auto|allow-auto|allow-hotplug)\s+.*\b(?:lan5g|lan10g|bond0)\b)")
     check("Persistent ifupdown active-backup configuration",
-          any(lines[i:i + len(expected)] == expected for i in range(len(lines))) and
-          not any(s.startswith(("iface lan5g ", "iface lan10g ")) for s in lines))
+          lines[start:end] == expected and not any(conflict.match(s) for s in extra))
     proc = read("/proc/net/bonding/bond0")
     check("Active-backup, preferred lan10g, automatic failback",
           "fault-tolerance (active-backup)" in proc and "Primary Slave: lan10g (primary_reselect always)" in proc)
@@ -257,8 +263,17 @@ def virtualization():
           "use a fresh login and a new Zellij session")
     check("System libvirt access", success("virsh", "-c", "qemu:///system", "list", "--all"))
     key = home / ".ssh/id_ed25519"
-    check("Guest SSH key files", key.is_file() and key.stat().st_size > 0
-          and success("ssh-keygen", "-lf", str(key) + ".pub"))
+    pub = key.with_suffix(".pub")
+    match = False
+    if key.is_file() and pub.is_file() and not key.stat().st_mode & 0o077:
+        with key.open("rb") as private, pub.open("rb") as public:
+            # Avoid ssh-keygen reading the adjacent .pub for both fingerprints.
+            private_fp = (query("ssh-keygen", "-lf", "/dev/stdin", stdin=private) or "").split()
+            public_fp = (query("ssh-keygen", "-lf", "-", stdin=public) or "").split()
+            match = (len(private_fp) > 1 and len(public_fp) > 1 and private_fp[1] == public_fp[1]
+                     and private.readline().rstrip(b"\n") == b"-----BEGIN OPENSSH PRIVATE KEY-----"
+                     and re.fullmatch(r"[ \t]*ssh-ed25519[ \t]+.+\n?", pub.read_text()))
+    check("Matching guest SSH keys", match, "check key files and private key permissions")
 
 
 def gpu():
@@ -402,7 +417,7 @@ def cooling():
 def main():
     if os.getuid() == 0:
         sys.exit("Run from your normal Fish login with sudo -v first.")
-    print("Cloud lab | bootstrap 3bdc7637 | post-reboot checks")
+    print("Cloud lab | bootstrap f74c3c0c | post-reboot checks")
     sections = [packages, boot, shell, btop, network, remote, virtualization, gpu, fans]
     if success("sudo", "-n", "true"):
         sections.extend([restore, cooling])
