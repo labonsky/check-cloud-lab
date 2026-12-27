@@ -337,7 +337,7 @@ def restore():
         "coolercontrol/config.toml": "3ad16897418f7cf359015901486d702e099526bf43971c02a4b395b37b97ef0d",
         "coolercontrol/modes.json": "c682f696ac0c59b0f0d03f04e1eb60b29e871fad0876fa1c832fac4a520ce270",
         "coolercontrol/overrides.toml": "acaf5f824b5af0e547e4eaa43cddf98324dba63d057eb4e01105a72129e33cc4",
-        "restore.sh": "55c0e624db5cf21a37b9af627e7f051cf56094da706f23e3a0d42630a5bb20ba",
+        "restore.sh": "443b07b126f15a66e703cbea1955c6bb806c56dcf25fae66b4554bd00264c4a8",
     }
     for file, digest in digests.items():
         check("Staged " + file, run("sudo", "-n", "sha256sum", stage + "/" + file).startswith(digest + " "))
@@ -402,7 +402,7 @@ def cooling():
 def main():
     if os.getuid() == 0:
         sys.exit("Run from your normal Fish login with sudo -v first.")
-    print("Cloud lab | bootstrap b31fdc5f | post-reboot checks")
+    print("Cloud lab | bootstrap 6dd36751 | post-reboot checks")
     sections = [packages, boot, shell, btop, network, remote, virtualization, gpu, fans]
     if success("sudo", "-n", "true"):
         sections.extend([restore, cooling])
