@@ -203,13 +203,13 @@ def network():
     expected = ["auto bond0", "iface bond0 inet dhcp", "bond-mode active-backup",
                 "bond-miimon 100", "bond-updelay 200", "bond-slaves lan10g lan5g", "bond-primary lan10g"]
     check("Persistent ifupdown active-backup configuration",
-          "\n".join(expected) in "\n".join(lines) and
+          any(lines[i:i + len(expected)] == expected for i in range(len(lines))) and
           not any(s.startswith(("iface lan5g ", "iface lan10g ")) for s in lines))
     proc = read("/proc/net/bonding/bond0")
     check("Active-backup, preferred lan10g, automatic failback",
           "fault-tolerance (active-backup)" in proc and "Primary Slave: lan10g (primary_reselect always)" in proc)
     check("100 ms polling and 200 ms up delay",
-          "MII Polling Interval (ms): 100" in proc and "Up Delay (ms): 200" in proc)
+          "MII Polling Interval (ms): 100" in proc.splitlines() and "Up Delay (ms): 200" in proc.splitlines())
     check("Both ports attached", set(re.findall(r"Slave Interface: (\S+)", proc)) == {"lan10g", "lan5g"})
     active = read("/sys/class/net/bond0/bonding/active_slave")
     check("Active member " + (active or "missing"), active == "lan10g", warn=active == "lan5g")
@@ -337,7 +337,7 @@ def restore():
         "coolercontrol/config.toml": "3ad16897418f7cf359015901486d702e099526bf43971c02a4b395b37b97ef0d",
         "coolercontrol/modes.json": "c682f696ac0c59b0f0d03f04e1eb60b29e871fad0876fa1c832fac4a520ce270",
         "coolercontrol/overrides.toml": "acaf5f824b5af0e547e4eaa43cddf98324dba63d057eb4e01105a72129e33cc4",
-        "restore.sh": "55c0e624db5cf21a37b9af627e7f051cf56094da706f23e3a0d42630a5bb20ba",
+        "restore.sh": "443b07b126f15a66e703cbea1955c6bb806c56dcf25fae66b4554bd00264c4a8",
     }
     for file, digest in digests.items():
         check("Staged " + file, run("sudo", "-n", "sha256sum", stage + "/" + file).startswith(digest + " "))
@@ -347,9 +347,10 @@ def cooling():
     def settings(name):
         data = run("sudo", "-n", "cat", "/etc/coolercontrol/" + name)
         try:
-            if not data:
+            parsed = tomllib.loads(data) if name.endswith(".toml") else json.loads(data)
+            if not parsed:
                 raise ValueError
-            return tomllib.loads(data) if name.endswith(".toml") else json.loads(data)
+            return parsed
         except ValueError:
             report("FAIL", f"Missing, unreadable or invalid CoolerControl {name}")
             return {}
@@ -401,7 +402,7 @@ def cooling():
 def main():
     if os.getuid() == 0:
         sys.exit("Run from your normal Fish login with sudo -v first.")
-    print("Cloud lab | bootstrap b31fdc5f | post-reboot checks")
+    print("Cloud lab | bootstrap 3bdc7637 | post-reboot checks")
     sections = [packages, boot, shell, btop, network, remote, virtualization, gpu, fans]
     if success("sudo", "-n", "true"):
         sections.extend([restore, cooling])
