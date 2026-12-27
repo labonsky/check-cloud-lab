@@ -203,13 +203,13 @@ def network():
     expected = ["auto bond0", "iface bond0 inet dhcp", "bond-mode active-backup",
                 "bond-miimon 100", "bond-updelay 200", "bond-slaves lan10g lan5g", "bond-primary lan10g"]
     check("Persistent ifupdown active-backup configuration",
-          "\n".join(expected) in "\n".join(lines) and
+          any(lines[i:i + len(expected)] == expected for i in range(len(lines))) and
           not any(s.startswith(("iface lan5g ", "iface lan10g ")) for s in lines))
     proc = read("/proc/net/bonding/bond0")
     check("Active-backup, preferred lan10g, automatic failback",
           "fault-tolerance (active-backup)" in proc and "Primary Slave: lan10g (primary_reselect always)" in proc)
     check("100 ms polling and 200 ms up delay",
-          "MII Polling Interval (ms): 100" in proc and "Up Delay (ms): 200" in proc)
+          "MII Polling Interval (ms): 100" in proc.splitlines() and "Up Delay (ms): 200" in proc.splitlines())
     check("Both ports attached", set(re.findall(r"Slave Interface: (\S+)", proc)) == {"lan10g", "lan5g"})
     active = read("/sys/class/net/bond0/bonding/active_slave")
     check("Active member " + (active or "missing"), active == "lan10g", warn=active == "lan5g")
@@ -347,9 +347,10 @@ def cooling():
     def settings(name):
         data = run("sudo", "-n", "cat", "/etc/coolercontrol/" + name)
         try:
-            if not data:
+            parsed = tomllib.loads(data) if name.endswith(".toml") else json.loads(data)
+            if not parsed:
                 raise ValueError
-            return tomllib.loads(data) if name.endswith(".toml") else json.loads(data)
+            return parsed
         except ValueError:
             report("FAIL", f"Missing, unreadable or invalid CoolerControl {name}")
             return {}
