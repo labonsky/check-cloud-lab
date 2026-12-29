@@ -201,19 +201,22 @@ def btop():
 
 def network():
     service("networking")
-    cfg = read("/etc/network/interfaces")
-    lines = [" ".join(s.split()) for s in cfg.splitlines() if s.strip() and not s.lstrip().startswith("#")]
-    expected = ["auto bond0", "iface bond0 inet dhcp", "bond-mode active-backup",
-                "bond-miimon 100", "bond-updelay 200", "bond-slaves lan10g lan5g", "bond-primary lan10g"]
-    start = lines.index("auto bond0") if "auto bond0" in lines else len(lines)
-    end = start + len(expected)
+    # The installer splits the auto line, then consumes the next six lines verbatim.
+    lines = Path("/etc/network/interfaces").read_text().splitlines()
+    expected = ["iface bond0 inet dhcp", "    bond-mode active-backup", "    bond-miimon 100",
+                "    bond-updelay 200", "    bond-slaves lan10g lan5g", "    bond-primary lan10g"]
+    start = next((i for i, line in enumerate(lines) if line.split() == ["auto", "bond0"]), len(lines))
+    end = start + 1 + len(expected)
+    following = next((s.strip() for s in lines[end:] if s.strip() and not s.lstrip().startswith("#")), "")
+    declaration = r"^(?:iface|mapping|auto|allow-\S+|source|source-directory)(?:\s|$)"
     extra = lines[:start] + lines[end:]
-    for path in Path("/etc/network/interfaces.d").glob("*"):
+    for path in Path("/etc/network/interfaces.d").rglob("*"):
         if path.is_file():
             extra.extend(read(path).splitlines())
-    conflict = re.compile(r"^\s*(?:bond-|(?:iface|auto|allow-auto|allow-hotplug)\s+.*\b(?:lan5g|lan10g|bond0)\b)")
+    conflict = re.compile(r"^\s*(?:iface|auto|allow-auto|allow-hotplug)\s+.*\b(?:lan5g|lan10g|bond0)\b")
     check("Persistent ifupdown active-backup configuration",
-          lines[start:end] == expected and not any(conflict.match(s) for s in extra))
+          lines[start + 1:end] == expected and (not following or re.match(declaration, following))
+          and not any(conflict.match(s) for s in extra))
     proc = read("/proc/net/bonding/bond0")
     check("Active-backup, preferred lan10g, automatic failback",
           "fault-tolerance (active-backup)" in proc and "Primary Slave: lan10g (primary_reselect always)" in proc)
@@ -254,12 +257,18 @@ def remote():
         tcp = routes.get("TCP") or {}
         check("Tailscale Serve TCP 11987 → localhost", tcp.get("11987", {}).get("TCPForward")
               in ("127.0.0.1:11987", "tcp://127.0.0.1:11987"))
-        host = (status.get("Self") or {}).get("DNSName", "").rstrip(".") + ":28443"
+        dns = (status.get("Self") or {}).get("DNSName", "").rstrip(".")
+        host = dns + ":28443"
         handlers = (routes.get("Web") or {}).get(host, {}).get("Handlers", {})
+        occupied = any((entry.get("TCP") or {}).get("28443") is not None
+                       or (entry.get("Web") or {}).get(host) is not None
+                       or (entry.get("AllowFunnel") or {}).get(host)
+                       for entry in (routes.get("Foreground") or {}).values())
         check("Tailscale Serve HTTPS 28443 → model library (tailnet only)",
-              tcp.get("28443", {}).get("HTTPS") is True
-              and handlers.get("/", {}).get("Proxy") == "http://127.0.0.1:28443"
-              and not (routes.get("AllowFunnel") or {}).get(host))
+              dns in (status.get("CertDomains") or [])
+              and tcp.get("28443") == {"HTTPS": True}
+              and handlers == {"/": {"Proxy": "http://127.0.0.1:28443"}}
+              and not (routes.get("AllowFunnel") or {}).get(host) and not occupied)
     check("CoolerControl listening on IPv4 loopback", "127.0.0.1:11987" in run("ss", "-H", "-lnt"))
 
 
@@ -358,6 +367,13 @@ def restore():
         else:
             report("INFO", "No first-boot restore staged (normal for existing installations)")
         return
+    for marker in ("installing", "manual"):
+        if success("sudo", "-n", "test", "-f", stage + "/" + marker):
+            report("FAIL", f"Cooling setup {marker} — see Interrupted cooling setup in the bootstrap README")
+            return
+    if success("sudo", "-n", "test", "-f", stage + "/verified"):
+        report("INFO", "Manual cooling recovery acknowledged. Checking live settings.")
+        return
     check("First-boot restore enabled", run("systemctl", "is-enabled", "lab-cooling") == "enabled")
     for marker in ("pending", "attempted"):
         if success("sudo", "-n", "test", "-e", stage + "/" + marker):
@@ -438,7 +454,7 @@ def cooling():
 def main():
     if os.getuid() == 0:
         sys.exit("Run from your normal Fish login with sudo -v first.")
-    print("Cloud lab | bootstrap 9971b708 | post-reboot checks")
+    print("Cloud lab | bootstrap 04fcd105 | post-reboot checks")
     sections = [packages, boot, shell, btop, network, remote, models, virtualization, gpu, fans]
     if success("sudo", "-n", "true"):
         sections.extend([restore, cooling])
