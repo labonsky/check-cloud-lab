@@ -186,12 +186,15 @@ def btop():
     build = re.sub(r"\x1b\[[0-9;]*m", "", run(binary, "--version"))
     check("btop 1.4.8 with GPU support", re.search(r"btop version: 1\.4\.8(?:\+|\s|$)", build)
           and "GPU_SUPPORT=true" in build.split())
-    expected = {"cpu_sensor": '"k10temp/Tctl"', "check_temp": "True", "show_coretemp": "False",
+    expected = {"cpu_sensor": '"k10temp/Tctl"', "check_temp": "true", "show_coretemp": "false",
                 "show_gpu_info": '"On"', "cpu_graph_lower": '"Auto"', "shown_boxes": '"cpu mem net proc"'}
     settings = {}
     for line in read(config / "btop/btop.conf").splitlines():
         key, _, value = line.partition("=")
         settings[key.strip()] = value.strip()
+    # btop writes lowercase booleans when saving the bootstrap configuration.
+    for key in ("check_temp", "show_coretemp"):
+        settings[key] = settings.get(key, "").lower()
     wrong = [key for key, value in expected.items() if settings.get(key) != value]
     check("btop Tctl and embedded GPU layout", not wrong, "check " + ", ".join(wrong))
 
@@ -247,10 +250,28 @@ def remote():
     if serve is None:
         report("WARN", "Cannot read Tailscale Serve status with sudo -n")
     else:
-        tcp = (json.loads(serve or "{}") or {}).get("TCP") or {}
+        routes = json.loads(serve or "{}") or {}
+        tcp = routes.get("TCP") or {}
         check("Tailscale Serve TCP 11987 → localhost", tcp.get("11987", {}).get("TCPForward")
               in ("127.0.0.1:11987", "tcp://127.0.0.1:11987"))
+        host = (status.get("Self") or {}).get("DNSName", "").rstrip(".") + ":28443"
+        handlers = (routes.get("Web") or {}).get(host, {}).get("Handlers", {})
+        check("Tailscale Serve HTTPS 28443 → model library (tailnet only)",
+              tcp.get("28443", {}).get("HTTPS") is True
+              and handlers.get("/", {}).get("Proxy") == "http://127.0.0.1:28443"
+              and not (routes.get("AllowFunnel") or {}).get(host))
     check("CoolerControl listening on IPv4 loopback", "127.0.0.1:11987" in run("ss", "-H", "-lnt"))
+
+
+def models():
+    service("models-cloud-lab")
+    check("Model library listening on IPv4 loopback",
+          "127.0.0.1:28443" in run("ss", "-H", "-lnt", "sport = :28443"))
+    body = run("curl", "--noproxy", "*", "-fsS", "--max-time", "5", "http://127.0.0.1:28443/api/models")
+    data = json.loads(body or "{}")
+    check("Model library inventory API", isinstance(data.get("models"), list) and bool(data.get("scanned_at")))
+    if data.get("warning"):
+        report("WARN", "Model library reported a warning. Check the dashboard.")
 
 
 def virtualization():
@@ -417,8 +438,8 @@ def cooling():
 def main():
     if os.getuid() == 0:
         sys.exit("Run from your normal Fish login with sudo -v first.")
-    print("Cloud lab | bootstrap f74c3c0c | post-reboot checks")
-    sections = [packages, boot, shell, btop, network, remote, virtualization, gpu, fans]
+    print("Cloud lab | bootstrap 47c6b16d | post-reboot checks")
+    sections = [packages, boot, shell, btop, network, remote, models, virtualization, gpu, fans]
     if success("sudo", "-n", "true"):
         sections.extend([restore, cooling])
     else:
