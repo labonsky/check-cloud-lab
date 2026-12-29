@@ -1,6 +1,6 @@
 # check-cloud-lab
 
-Read-only checks for [bootstrap-cloud-lab](https://github.com/labonsky/bootstrap-cloud-lab/blob/72ebef5250eea34b69eddf4fa55243a1787d209a42b1a91b3dab8228bb86ce75/bootstrap.sh) and its pinned installers.
+Read-only checks for [bootstrap-cloud-lab](https://github.com/labonsky/bootstrap-cloud-lab/blob/708e9734d57fadd183a91e413f04223b4bd34bec1c5bbb277bfc6745e66ea3c5/bootstrap.sh) and its pinned installers.
 
 - After reboot, open a fresh Fish login on `labonsky-lab` and run from this checkout.
 - Keep the script under your regular account so it checks your own shell, PATH and configuration.
