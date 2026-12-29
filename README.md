@@ -1,6 +1,6 @@
 # check-cloud-lab
 
-Read-only checks for [bootstrap-cloud-lab](https://github.com/labonsky/bootstrap-cloud-lab/blob/04fcd1054f0f5967519dc9fb6fa50697f336267df9c2031c6ab3f21af9952d8f/bootstrap.sh) and its pinned installers.
+Read-only checks for [bootstrap-cloud-lab](https://github.com/labonsky/bootstrap-cloud-lab/blob/854c02f45516c781c5a66cbee6a5ad02da0c7a7500a4b34965104d4df0fd5706/bootstrap.sh) and its pinned installers.
 
 - After reboot, open a fresh Fish login on `labonsky-lab` and run from this checkout.
 - Keep the script under your regular account so it checks your own shell, PATH and configuration.
@@ -20,5 +20,5 @@ and ./check-cloud-lab.py
 - Checks that `btop` resolves to `/usr/local/bin/btop`, reports 1.4.8 with GPU support and uses the lab’s Tctl and embedded GPU settings. Open btop to verify both GPU rows visually.
 - Checks GPU services, persistence, both live power limits, CUDA, clock requests, fan RPM, PWM, profile mappings, curves, calibrations and first-boot recovery.
 - Clock checks verify the loaded service commands. The checker does not measure under load, trigger failover, change settings or restart services.
-- For `installing` or `manual`, follow [interrupted cooling setup](https://github.com/labonsky/bootstrap-cloud-lab#interrupted-cooling-setup). Manual acknowledgement leaves live cooling checks enabled.
+- For `installing`, `manual` or `attempted`, follow [interrupted cooling setup](https://github.com/labonsky/bootstrap-cloud-lab#interrupted-cooling-setup). Manual acknowledgement leaves live cooling checks enabled. A pending restore or conflicting markers still fail.
 - Existing installations can skip first-boot cooling restore. A missing staging directory is normal in that case.
