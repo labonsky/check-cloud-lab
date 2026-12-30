@@ -1,6 +1,6 @@
 # check-cloud-lab
 
-Read-only checks for [bootstrap-cloud-lab](https://github.com/labonsky/bootstrap-cloud-lab/blob/7c327e7e19282512e06bdc193385490587eb52fa5d7041e4533917c13e27f472/bootstrap.sh) and its pinned installers.
+Read-only checks for [bootstrap-cloud-lab](https://github.com/labonsky/bootstrap-cloud-lab/blob/27c279ecf58482bf8ee45c51184efe096ad04179fde938ed091413eadce51327/bootstrap.sh) and its pinned installers.
 
 - After reboot, open a fresh Fish login on `labonsky-lab` and run from this checkout.
 - Keep the script under your regular account so it checks your own shell, PATH and configuration.
@@ -14,7 +14,7 @@ and ./check-cloud-lab.py
 - **0** — all checks passed. **1** — at least one failure. **2** — warnings or skipped checks only.
 - Checks Debian packages, APT sources, Fish, CLI tools, Fastfetch, USB boot flags, kernel, DKMS, both NICs, bonding, routing and Tailscale.
 - The managed bond must match the installer’s stanza, including option indentation. Check for extra options, comments inside the block and duplicate declarations under `interfaces.d`.
-- Checks the [model library](https://github.com/labonsky/models-cloud-lab) service, local inventory API and tailnet-only HTTPS route on port `28443`. Tailnet HTTPS must be enabled. Extra handlers, foreground conflicts and Funnel on that route fail the check. No loaded model or download is required.
+- Checks the [model library](https://github.com/labonsky/models-cloud-lab) service, local inventory API and tailnet-only HTTPS route on port `28443`. Tailnet HTTPS must be enabled. Extra handlers, foreground conflicts and Funnel on that route fail the check. No loaded model or download is required. The dashboard can report unknown Warm or Cold availability while the local inventory check passes.
 - Checks virtualization packages and tools, nested AMD KVM, active `libvirt` membership, system libvirt access and matching guest SSH key fingerprints. Use a fresh Zellij session after group changes.
 - Leave free RAM and subnet checks to `bash host/lab.sh check` in [cloud-lab](https://github.com/labonsky/cloud-lab) before VM creation.
 - Checks that `btop` resolves to `/usr/local/bin/btop`, reports 1.4.8 with GPU support and uses the lab’s Tctl and embedded GPU settings. Open btop to verify both GPU rows visually.
