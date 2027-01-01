@@ -457,7 +457,7 @@ def cooling():
 def main():
     if os.getuid() == 0:
         sys.exit("Run from your normal Fish login with sudo -v first.")
-    print("Cloud lab | bootstrap 7c327e7e | post-reboot checks")
+    print("Cloud lab | bootstrap c2f3ee10 | post-reboot checks")
     sections = [packages, boot, shell, btop, network, remote, models, virtualization, gpu, fans]
     if success("sudo", "-n", "true"):
         sections.extend([restore, cooling])
