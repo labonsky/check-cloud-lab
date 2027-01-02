@@ -150,18 +150,18 @@ def shell():
     check("bat command", shutil.which("bat"))
     fish = config / "fish"
     loader = fish / "conf.d/zz-labonsky.fish"
-    cachy = fish / "labonsky/cachyos.fish"
-    check("Fish loader and adapted CachyOS defaults", "labonsky/cachyos.fish" in read(loader)
-          and all(x in read(cachy) for x in ("# Generated from CachyOS/", "fastfetch", "eza",
-                                            "function big", "alias update=")))
+    profile = fish / "labonsky/cachyos.fish"
     managed = read(loader)
+    defaults = read(profile)
+    check("Fish loader and Debian defaults", "labonsky/cachyos.fish" in managed
+          and all(x in defaults for x in ("fastfetch", "eza", "function big", "alias update=")))
     expected = {"local bin": "$HOME/.local/bin", "local sbin": "/usr/local/sbin",
                 "system sbin": "/usr/sbin", "CUDA": "/usr/local/cuda/bin",
                 "EDITOR": "set -gx EDITOR micro", "VISUAL": "set -gx VISUAL micro"}
     missing = [key for key, value in expected.items() if value not in managed]
     check("Fish loader matches bootstrap", not missing,
           "missing directives: " + ", ".join(missing), warn=True)
-    for path in (loader, cachy):
+    for path in (loader, profile):
         check(path.name + " syntax", success("fish", "--no-config", "--no-execute", str(path)))
     plugins = {line.strip().split("@")[0] for line in read(fish / "fish_plugins").splitlines()}
     for plugin, pattern in (("jorgebucaran/fisher", "functions/fisher.fish"),
@@ -170,14 +170,6 @@ def shell():
         check("Fish plugin " + plugin, plugin in plugins and any(fish.glob(pattern)))
     check("Previous login shell saved", any(read(p) for p in
           (home / ".local/state/bootstrap-cloud-lab").glob("fish.*/previous-shell")), warn=True)
-    try:
-        rows = json.loads(read(config / "fastfetch/config.jsonc"))["modules"]
-        labels = [(m.get("key"), m.get("text", "")) for m in rows if isinstance(m, dict)]
-        for label, dev in (("NIC 1", "lan5g"), ("NIC 2", "lan10g"), ("Bond", "bond0"), ("VPN", "tailscale0")):
-            check(f"Fastfetch {label} → {dev}", any(k == label and f"dev {dev} " in t for k, t in labels),
-                  "check the layout or run bootstrap.sh --fastfetch-only", warn=True)
-    except (ValueError, KeyError, TypeError):
-        report("WARN", "Fastfetch layout missing or custom JSONC")
 
 
 def btop():
@@ -186,17 +178,12 @@ def btop():
     build = re.sub(r"\x1b\[[0-9;]*m", "", run(binary, "--version"))
     check("btop 1.4.8 with GPU support", re.search(r"btop version: 1\.4\.8(?:\+|\s|$)", build)
           and "GPU_SUPPORT=true" in build.split())
-    expected = {"cpu_sensor": '"k10temp/Tctl"', "check_temp": "true", "show_coretemp": "false",
-                "show_gpu_info": '"On"', "cpu_graph_lower": '"Auto"', "shown_boxes": '"cpu mem net proc"'}
     settings = {}
     for line in read(config / "btop/btop.conf").splitlines():
         key, _, value = line.partition("=")
         settings[key.strip()] = value.strip()
-    # btop writes lowercase booleans when saving the bootstrap configuration.
-    for key in ("check_temp", "show_coretemp"):
-        settings[key] = settings.get(key, "").lower()
-    wrong = [key for key, value in expected.items() if settings.get(key) != value]
-    check("btop Tctl and embedded GPU layout", not wrong, "check " + ", ".join(wrong))
+    check("btop CPU temperature sensor", settings.get("cpu_sensor") == '"k10temp/Tctl"'
+          and settings.get("check_temp", "").lower() == "true")
 
 
 def network():
@@ -357,45 +344,9 @@ def fans():
                   "inspect fan and controller readings")
 
 
-def restore():
+def network_backups():
     for path in ("/root/interfaces.before-lab-ethernet", "/root/interfaces.before-bond0"):
         check("Saved " + path, success("sudo", "-n", "test", "-s", path), warn=True)
-    stage = "/var/lib/cloud-lab-cooling"
-    if not success("sudo", "-n", "test", "-d", stage):
-        if Path("/etc/systemd/system/lab-cooling.service").exists():
-            report("FAIL", "Cooling restore service exists without its staging directory")
-        else:
-            report("INFO", "No first-boot restore staged (normal for existing installations)")
-        return
-    if success("sudo", "-n", "test", "-e", stage + "/pending"):
-        report("FAIL", "First-boot restore pending — check journalctl -u lab-cooling after reboot")
-        return
-    for marker in ("installing", "manual", "attempted"):
-        if success("sudo", "-n", "test", "-e", stage + "/" + marker):
-            report("FAIL", f"Cooling setup {marker} — see Interrupted cooling setup in the bootstrap README")
-            return
-    if success("sudo", "-n", "test", "-f", stage + "/verified"):
-        if success("sudo", "-n", "test", "-e", stage + "/restored"):
-            report("FAIL", "Conflicting manual and automatic cooling recovery markers")
-        else:
-            report("INFO", "Manual cooling recovery acknowledged. Checking live settings.")
-        return
-    check("First-boot restore enabled", run("systemctl", "is-enabled", "lab-cooling") == "enabled")
-    check("Restore completed and rollback archive saved",
-          success("sudo", "-n", "test", "-f", stage + "/restored") and
-          success("sudo", "-n", "test", "-s", stage + "/before.tar.gz"))
-    # Check staged files, not user-editable live settings, against bootstrap.
-    digests = {
-        "coolercontrol/alerts.json": "f43c62200c7815091a6fe618461fbcb6ffd38e0f8ff7aaa9ee863ab0f5d47092",
-        "coolercontrol/calibrations.json": "d74662185ba5a2595478217ab6f1a058fcdbfe71ba35b3376d6e65aa6421fe41",
-        "coolercontrol/config-ui.json": "946ab0e371f958f2da5a435a6e0ac0bda50809bcebf04095fd4b4c2cb4ecee67",
-        "coolercontrol/config.toml": "3ad16897418f7cf359015901486d702e099526bf43971c02a4b395b37b97ef0d",
-        "coolercontrol/modes.json": "c682f696ac0c59b0f0d03f04e1eb60b29e871fad0876fa1c832fac4a520ce270",
-        "coolercontrol/overrides.toml": "acaf5f824b5af0e547e4eaa43cddf98324dba63d057eb4e01105a72129e33cc4",
-        "restore.sh": "f99e8bc90aadaefc2279c26a2a807cfa5e3c2d89666689cd1a933135c9c3a727",
-    }
-    for file, digest in digests.items():
-        check("Staged " + file, run("sudo", "-n", "sha256sum", stage + "/" + file).startswith(digest + " "))
 
 
 def cooling():
@@ -417,7 +368,7 @@ def cooling():
     check("Apply cooling at startup with 2 s delay", options.get("apply_on_boot") is True
           and options.get("startup_delay") == 2 and not options.get("no_init"))
     chip = "fa49f4645cba12961942172e0455e53675b4adbc2ed077a740863e40266e9803"
-    channels = {"fan1": "ARCTIC Liquid Freezer III Pro 420 A-RGB", "fan2": "Intake", "fan5": "Exhaust"}
+    channels = ("fan1", "fan2", "fan5")
     assignments = cfg["device-settings"].get(chip, {})
     profiles = {p["uid"]: p for p in cfg["profiles"]}
     mix = profiles.get(assignments.get("fan1", {}).get("profile_uid"), {})
@@ -439,8 +390,6 @@ def cooling():
         check(f"{name} source and curve", uid in cfg["devices"] and any(
             p.get("p_type") == "Graph" and p.get("temp_source") == {"device_uid": uid, "temp_name": sensor}
             and p.get("speed_profile") == curve for p in members))
-    labels = settings("overrides.toml").get("devices", {}).get(chip, {}).get("channels", {})
-    check("AIO, intake and exhaust labels", all(labels.get(k, {}).get("label") == v for k, v in channels.items()))
     calibration = {c["channel_name"]: c["calibration"] for c in settings("calibrations.json").get("calibrations", [])
                    if c["device_uid"] == chip}
     for c in channels:
@@ -449,20 +398,17 @@ def cooling():
               and cal.get("min_start_duty", 101) <= 10 and cal.get("min_sustain_duty", 101) <= 10)
     check("No active override mode", settings("modes.json").get("current_active_mode", "unknown") is None)
     check("Alert settings readable", isinstance(settings("alerts.json").get("alerts"), list))
-    ui = settings("config-ui.json")
-    check("Three IT8696E channels pinned in UI",
-          all(chip + "_" + c in ui.get("pinnedIds", []) for c in channels), warn=True)
 
 
 def main():
     if os.getuid() == 0:
         sys.exit("Run from your normal Fish login with sudo -v first.")
-    print("Cloud lab | bootstrap c2f3ee10 | post-reboot checks")
+    print("Cloud lab | bootstrap fd3aec6d | post-reboot checks")
     sections = [packages, boot, shell, btop, network, remote, models, virtualization, gpu, fans]
     if success("sudo", "-n", "true"):
-        sections.extend([restore, cooling])
+        sections.extend([network_backups, cooling])
     else:
-        report("WARN", "Protected backup and cooling checks skipped. Run sudo -v first.")
+        report("WARN", "Protected network backup and cooling checks skipped. Run sudo -v first.")
     for section in sections:
         print(f"\n{section.__name__.upper()}")
         try:
